@@ -115,6 +115,8 @@ def main():
             req = urllib.request.Request(url, headers={"User-Agent": "Magic Browser"})
             con = urllib.request.urlopen(req)
             json_data = json.loads(con.read())
+            # missing when the doctor has no free appointment at all
+            next_slot = json_data.get("next_slot")
 
             # there is a free slot in the next <limit> days
             if json_data["total"] > 0:
@@ -127,14 +129,16 @@ def main():
                     logging.info(f"{json_data['total']} appointments in the next {limit} days, but none up to {limit_date}")
 
             # if next available slot is before the limit date
-            elif datetime.datetime.strptime(
-                json_data["next_slot"][:10], "%Y-%m-%d"
+            elif next_slot and datetime.datetime.strptime(
+                next_slot[:10], "%Y-%m-%d"
             ) <= datetime.datetime.strptime(limit_date, "%Y-%m-%d"):
                 send_notification(
-                    f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(json_data['next_slot'])}"
+                    f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(next_slot)}"
                 )
+            elif next_slot:
+                logging.info(f"No appointment up to {limit_date}, next available: {format_string_to_date(next_slot)}")
             else:
-                logging.info(f"No appointment up to {limit_date}, next available: {format_string_to_date(json_data['next_slot'])}")
+                logging.info(f"No appointment up to {limit_date}, Doctolib reports no free appointment at all")
 
             # send an alive message at <hour_of_alive_check> o'clock and minute 0 everyday if <alive_check> is True
             if (
