@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 import pathlib
 import time
 import urllib
@@ -8,9 +9,39 @@ import urllib.request
 import apprise
 import yaml
 
-# load config.yaml
-with open(f"{pathlib.Path(__file__).parent.resolve()}/config.yaml", "r") as file:
-    config = yaml.safe_load(file)
+
+def env_bool(value):
+    if value.lower() not in ("true", "false"):
+        raise ValueError
+    return value.lower() == "true"
+
+
+# load config.yaml, optional when everything is set via environment variables
+config_file = pathlib.Path(__file__).parent.resolve() / "config.yaml"
+config = (yaml.safe_load(config_file.read_text()) or {}) if config_file.is_file() else {}
+
+# every setting can be set or overridden by an environment variable, e.g. limit_date -> DOCTOLIB_LIMIT_DATE
+settings = {
+    "run_in_loop": env_bool,
+    "interval_in_seconds": int,
+    "alive_check": env_bool,
+    "hour_of_alive_check": int,
+    "limit_date": str,
+    "start_date": str,
+    "limit": str,
+    "url": str,
+    "apprise_urls": str,
+}
+for key, convert in settings.items():
+    # empty counts as unset, so compose files can list every variable
+    if value := os.environ.get(f"DOCTOLIB_{key.upper()}"):
+        try:
+            config[key] = convert(value)
+        except ValueError:
+            raise SystemExit(f"DOCTOLIB_{key.upper()}: invalid value {value!r}")
+    # apprise_urls is checked below, it may come from the old pushover_credentials instead
+    if key not in config and key != "apprise_urls":
+        raise SystemExit(f"missing setting: {key} in config.yaml or DOCTOLIB_{key.upper()}")
 
 # yyyy-mm-dd
 limit_date = config["limit_date"]
@@ -24,13 +55,14 @@ url = config["url"].format_map({"start_date": start_date, "limit": limit})
 
 
 # notification targets, see https://github.com/caronc/apprise/wiki
-notify_urls = list(config.get("apprise_urls") or [])
+notifier = apprise.Apprise()
+# a list from config.yaml, or one string (DOCTOLIB_APPRISE_URLS) that Apprise splits at commas and spaces
+urls_valid = notifier.add(config.get("apprise_urls") or [])
 # keep configs from before the Apprise switch working
 if config.get("pushover_credentials"):
-    notify_urls.append("pover://{user_key}@{api_token}".format_map(config["pushover_credentials"]))
-notifier = apprise.Apprise()
-if not notify_urls or not notifier.add(notify_urls):
-    raise SystemExit("config.yaml: apprise_urls is empty or contains an invalid URL")
+    urls_valid &= notifier.add("pover://{user_key}@{api_token}".format_map(config["pushover_credentials"]))
+if not urls_valid or len(notifier) == 0:
+    raise SystemExit("apprise_urls is empty or contains an invalid URL")
 
 
 def send_notification(message):

@@ -46,10 +46,28 @@ You can also keep `pushover_credentials` and add `apprise_urls` for more service
 # Docker
 A Docker image is built automatically by GitHub Actions on every push to `main` and on version tags (`v*`), for `linux/amd64` and `linux/arm64` (e.g. Raspberry Pi), and published as `ghcr.io/z3nto/doctolib-checker`.
 
-1. Fill in your `config.yaml` as described in [Setup](#setup) and set `run_in_loop: true`. With `false`, the script exits after one check and Docker restarts it immediately, so you would hammer Doctolib with requests.
+1. Set your settings as environment variables in `docker-compose.yml` (see table below) and keep `DOCTOLIB_RUN_IN_LOOP: "true"`. With `false`, the script exits after one check and Docker restarts it immediately, so you would hammer Doctolib with requests.
 2. Adjust `TZ` in `docker-compose.yml` to your time zone, so `hour_of_alive_check` matches your local time.
 3. Start it with `docker compose up -d` and look at the logs with `docker compose logs -f`.
 
+Every setting from [Setup](#setup) has an environment variable: its name in upper case with the prefix `DOCTOLIB_`. Environment variables override the values from `config.yaml`; an empty variable counts as not set.
+
+| `config.yaml` | Environment variable | Example |
+| --- | --- | --- |
+| `run_in_loop` | `DOCTOLIB_RUN_IN_LOOP` | `true` or `false` |
+| `interval_in_seconds` | `DOCTOLIB_INTERVAL_IN_SECONDS` | `60` |
+| `alive_check` | `DOCTOLIB_ALIVE_CHECK` | `true` or `false` |
+| `hour_of_alive_check` | `DOCTOLIB_HOUR_OF_ALIVE_CHECK` | `15` |
+| `limit_date` | `DOCTOLIB_LIMIT_DATE` | `2024-01-01` |
+| `start_date` | `DOCTOLIB_START_DATE` | `2024-01-01` |
+| `limit` | `DOCTOLIB_LIMIT` | `15` |
+| `url` | `DOCTOLIB_URL` | see [Setup](#setup) |
+| `apprise_urls` | `DOCTOLIB_APPRISE_URLS` | `pover://user_key@api_token, ntfy://topic` (several URLs separated by commas or spaces) |
+
+In `docker-compose.yml`, a `$` in a value (e.g. in a password) has to be written as `$$`.
+
+If you prefer a `config.yaml`, uncomment the `volumes` part in `docker-compose.yml` and remove the `DOCTOLIB_` variables, otherwise they override your `config.yaml`. You can also combine both, e.g. keep everything in `config.yaml` and only keep `DOCTOLIB_APPRISE_URLS` as environment variable. The old `pushover_credentials` can only be set in `config.yaml`.
+
 To build the image yourself instead of pulling it, run `docker compose up -d --build`.
 
-The `config.yaml` is mounted into the container and never part of the image, so your credentials stay on your machine. The image contains Apprise and its dependencies; their license texts are included in the image under `/usr/local/lib/python3.14/site-packages/*.dist-info/`.
+Your settings are passed in when the container starts and are never part of the image, so your credentials stay on your machine. The image contains Apprise and its dependencies; their license texts are included in the image under `/usr/local/lib/python3.14/site-packages/*.dist-info/`.

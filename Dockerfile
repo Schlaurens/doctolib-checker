@@ -7,7 +7,7 @@ RUN apt-get update \
 RUN pip install --no-cache-dir pyyaml apprise
 
 WORKDIR /app
-# config.yaml holds secrets and is mounted at runtime, never baked into the image
+# settings come from environment variables or a mounted config.yaml, never baked into the image
 COPY doctolib_checker.py .
 
 ENV PYTHONUNBUFFERED=1
