@@ -1,5 +1,6 @@
 import datetime
 import json
+import logging
 import os
 import pathlib
 import time
@@ -8,6 +9,9 @@ import urllib.request
 
 import apprise
 import yaml
+
+# also shows Apprise's own messages, e.g. why a URL is invalid or a notification failed
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 
 def env_bool(value):
@@ -68,7 +72,12 @@ if not urls_valid or len(notifier) == 0:
 def send_notification(message):
     """Send a notification to all configured Apprise URLs"""
 
-    notifier.notify(body=message)
+    # log on one line, the messages contain line breaks
+    one_line = " ".join(message.split())
+    if notifier.notify(body=message):
+        logging.info(f"Notification sent: {one_line}")
+    else:
+        logging.warning(f"Notification could not be sent to all targets: {one_line}")
 
 
 def get_closest_available_time_slot(json_data):
@@ -99,7 +108,7 @@ def format_string_to_date(date):
 
 
 def main():
-    print("Starting...")
+    logging.info(f"Starting, looking for appointments up to {limit_date}")
 
     while True:
         try:
@@ -114,6 +123,8 @@ def main():
                     send_notification(
                         f"New appointment available on Doctolib within the next {limit} days! \nNumber of available appointments: {json_data['total']} \nEarliest appointment: {format_string_to_date(closest_slot)}"
                     )
+                else:
+                    logging.info(f"{json_data['total']} appointments in the next {limit} days, but none up to {limit_date}")
 
             # if next available slot is before the limit date
             elif datetime.datetime.strptime(
@@ -122,6 +133,8 @@ def main():
                 send_notification(
                     f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(json_data['next_slot'])}"
                 )
+            else:
+                logging.info(f"No appointment up to {limit_date}, next available: {format_string_to_date(json_data['next_slot'])}")
 
             # send an alive message at <hour_of_alive_check> o'clock and minute 0 everyday if <alive_check> is True
             if (
@@ -134,6 +147,7 @@ def main():
                 )
 
         except Exception as e:
+            logging.error(f"Check failed: {e!r}")
             send_notification(
                 f"An error occured while running the Doctolib script: {e}"
             )
