@@ -146,14 +146,14 @@ def main():
             else:
                 logging.info(f"No appointment up to {limit_date}, Doctolib reports no free appointment at all")
 
-            # send an alive message at <hour_of_alive_check> o'clock and minute 0 everyday if <alive_check> is True
-            # (only once a day, with an interval below 60 seconds minute 0 is checked several times)
+            # send an alive message once a day at <hour_of_alive_check> o'clock if <alive_check> is True;
+            # in a loop the first check in that hour sends it, a single run (cron) has no memory and uses minute 0
             now = datetime.datetime.now()
             if (
                 config["alive_check"]
                 and now.hour == config["hour_of_alive_check"]
-                and now.minute == 0
                 and now.date() != last_alive_date
+                and (config["run_in_loop"] or now.minute == 0)
             ):
                 send_notification(
                     f"Doctolib script is still running. \nLooking for appointments up to {limit_date}"
