@@ -9,6 +9,6 @@ start_date: "2024-01-01"
 limit: "15"
 url: "url (see README.md)"
 
-pushover_credentials: 
-  api_token: "token"
-  user_key: "key"
+# one or more Apprise URLs, see README.md
+apprise_urls:
+  - "pover://user_key@api_token"

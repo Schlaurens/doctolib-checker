@@ -1,11 +1,11 @@
 import datetime
-import http.client
 import json
 import pathlib
 import time
 import urllib
 import urllib.request
 
+import apprise
 import yaml
 
 # load config.yaml
@@ -23,23 +23,20 @@ limit = config["limit"]
 url = config["url"].format_map({"start_date": start_date, "limit": limit})
 
 
-def send_pushover_notification(message):
-    """Send a pushover notification"""
+# notification targets, see https://github.com/caronc/apprise/wiki
+notify_urls = list(config.get("apprise_urls") or [])
+# keep configs from before the Apprise switch working
+if config.get("pushover_credentials"):
+    notify_urls.append("pover://{user_key}@{api_token}".format_map(config["pushover_credentials"]))
+notifier = apprise.Apprise()
+if not notify_urls or not notifier.add(notify_urls):
+    raise SystemExit("config.yaml: apprise_urls is empty or contains an invalid URL")
 
-    conn = http.client.HTTPSConnection("api.pushover.net:443")
-    conn.request(
-        "POST",
-        "/1/messages.json",
-        urllib.parse.urlencode(
-            {
-                "token": config["pushover_credentials"]["api_token"],
-                "user": config["pushover_credentials"]["user_key"],
-                "message": message,
-            }
-        ),
-        {"Content-type": "application/x-www-form-urlencoded"},
-    )
-    conn.getresponse()
+
+def send_notification(message):
+    """Send a notification to all configured Apprise URLs"""
+
+    notifier.notify(body=message)
 
 
 def get_closest_available_time_slot(json_data):
@@ -82,7 +79,7 @@ def main():
             if json_data["total"] > 0:
                 closest_slot = get_closest_available_time_slot(json_data)
                 if closest_slot != "":
-                    send_pushover_notification(
+                    send_notification(
                         f"New appointment available on Doctolib within the next {limit} days! \nNumber of available appointments: {json_data['total']} \nEarliest appointment: {format_string_to_date(closest_slot)}"
                     )
 
@@ -90,7 +87,7 @@ def main():
             elif datetime.datetime.strptime(
                 json_data["next_slot"][:10], "%Y-%m-%d"
             ) <= datetime.datetime.strptime(limit_date, "%Y-%m-%d"):
-                send_pushover_notification(
+                send_notification(
                     f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(json_data['next_slot'])}"
                 )
 
@@ -100,7 +97,7 @@ def main():
                 and datetime.datetime.now().hour == config["hour_of_alive_check"]
                 and datetime.datetime.now().minute == 0
             ):
-                send_pushover_notification(
+                send_notification(
                     f"Doctolib script is still running. \nLooking for appointments up to {limit_date}"
                 )
 
@@ -110,7 +107,7 @@ def main():
                 break
 
         except Exception as e:
-            send_pushover_notification(
+            send_notification(
                 f"An error occured while running the Doctolib script: {e}"
             )
 
