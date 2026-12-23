@@ -70,14 +70,15 @@ if not urls_valid or len(notifier) == 0:
 
 
 def send_notification(message):
-    """Send a notification to all configured Apprise URLs"""
+    """Send a notification to all configured Apprise URLs, return whether all of them got it"""
 
     # log on one line, the messages contain line breaks
     one_line = " ".join(message.split())
     if notifier.notify(body=message):
         logging.info(f"Notification sent: {one_line}")
-    else:
-        logging.warning(f"Notification could not be sent to all targets: {one_line}")
+        return True
+    logging.warning(f"Notification could not be sent to all targets: {one_line}")
+    return False
 
 
 def get_closest_available_time_slot(json_data):
@@ -110,7 +111,12 @@ def format_string_to_date(date):
 def main():
     logging.info(f"Starting, looking for appointments up to {limit_date}")
 
+    last_message = None
+    last_alive_date = None
+
     while True:
+        # what this check has to report, None if nothing
+        message = None
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Magic Browser"})
             con = urllib.request.urlopen(req)
@@ -122,7 +128,7 @@ def main():
             if json_data["total"] > 0:
                 closest_slot = get_closest_available_time_slot(json_data)
                 if closest_slot != "":
-                    send_notification(
+                    message = (
                         f"New appointment available on Doctolib within the next {limit} days! \nNumber of available appointments: {json_data['total']} \nEarliest appointment: {format_string_to_date(closest_slot)}"
                     )
                 else:
@@ -132,7 +138,7 @@ def main():
             elif next_slot and datetime.datetime.strptime(
                 next_slot[:10], "%Y-%m-%d"
             ) <= datetime.datetime.strptime(limit_date, "%Y-%m-%d"):
-                send_notification(
+                message = (
                     f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(next_slot)}"
                 )
             elif next_slot:
@@ -141,20 +147,29 @@ def main():
                 logging.info(f"No appointment up to {limit_date}, Doctolib reports no free appointment at all")
 
             # send an alive message at <hour_of_alive_check> o'clock and minute 0 everyday if <alive_check> is True
+            # (only once a day, with an interval below 60 seconds minute 0 is checked several times)
+            now = datetime.datetime.now()
             if (
                 config["alive_check"]
-                and datetime.datetime.now().hour == config["hour_of_alive_check"]
-                and datetime.datetime.now().minute == 0
+                and now.hour == config["hour_of_alive_check"]
+                and now.minute == 0
+                and now.date() != last_alive_date
             ):
                 send_notification(
                     f"Doctolib script is still running. \nLooking for appointments up to {limit_date}"
                 )
+                last_alive_date = now.date()
 
         except Exception as e:
             logging.error(f"Check failed: {e!r}")
-            send_notification(
-                f"An error occured while running the Doctolib script: {e}"
-            )
+            message = f"An error occured while running the Doctolib script: {e}"
+
+        # report a result only once while it stays the same, a failed send is retried at the next check
+        if message and message == last_message:
+            logging.info("Same result as the last check, notification not sent again")
+        elif message and not send_notification(message):
+            message = None
+        last_message = message
 
         # also after an error, otherwise a failing request is retried without pause
         if config["run_in_loop"]:
