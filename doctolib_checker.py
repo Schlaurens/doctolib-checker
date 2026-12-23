@@ -133,15 +133,16 @@ def main():
                     f"Doctolib script is still running. \nLooking for appointments up to {limit_date}"
                 )
 
-            if config["run_in_loop"]:
-                time.sleep(config["interval_in_seconds"])
-            else:
-                break
-
         except Exception as e:
             send_notification(
                 f"An error occured while running the Doctolib script: {e}"
             )
+
+        # also after an error, otherwise a failing request is retried without pause
+        if config["run_in_loop"]:
+            time.sleep(config["interval_in_seconds"])
+        else:
+            break
 
 
 if __name__ == "__main__":
