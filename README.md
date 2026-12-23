@@ -44,7 +44,7 @@ apprise_urls:
 You can also keep `pushover_credentials` and add `apprise_urls` for more services. Then you get notified on all of them. Switching to `apprise_urls` is recommended, because the old format may be removed in the future.
 
 # Docker
-A Docker image is built automatically by GitHub Actions on every push to `main` and on version tags (`v*`), for `linux/amd64` and `linux/arm64` (e.g. Raspberry Pi), and published as `ghcr.io/z3nto/doctolib-checker`.
+A Docker image is built automatically by GitHub Actions on every push to `main` and on version tags (`v*`), for `linux/amd64` and `linux/arm64` (e.g. Raspberry Pi), and published as `ghcr.io/schlaurens/doctolib-checker`.
 
 1. Set your settings as environment variables in `docker-compose.yml` (see table below) and keep `DOCTOLIB_RUN_IN_LOOP: "true"`. With `false`, the script exits after one check and Docker restarts it immediately, so you would hammer Doctolib with requests.
 2. Adjust `TZ` in `docker-compose.yml` to your time zone, so `hour_of_alive_check` matches your local time.

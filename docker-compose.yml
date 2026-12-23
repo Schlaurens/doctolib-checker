@@ -1,6 +1,6 @@
 services:
   doctolib-checker:
-    image: ghcr.io/z3nto/doctolib-checker:latest
+    image: ghcr.io/schlaurens/doctolib-checker:latest
     build: .
     restart: unless-stopped
     environment:
