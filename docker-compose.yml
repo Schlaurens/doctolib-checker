@@ -1,0 +1,21 @@
+services:
+  doctolib-checker:
+    image: ghcr.io/schlaurens/doctolib-checker:latest
+    build: .
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      # every setting from config.yaml, see README.md
+      DOCTOLIB_RUN_IN_LOOP: "true"
+      DOCTOLIB_INTERVAL_IN_SECONDS: "60"
+      DOCTOLIB_ALIVE_CHECK: "true"
+      DOCTOLIB_HOUR_OF_ALIVE_CHECK: "15"
+      DOCTOLIB_LIMIT_DATE: "2024-01-01"
+      DOCTOLIB_START_DATE: "2024-01-01"
+      DOCTOLIB_LIMIT: "15"
+      DOCTOLIB_URL: "url (see README.md)"
+      # several URLs separated by commas or spaces
+      DOCTOLIB_APPRISE_URLS: "pover://user_key@api_token"
+    # alternatively use a config.yaml; environment variables set above override its values
+    # volumes:
+    #   - ./config.yaml:/app/config.yaml:ro

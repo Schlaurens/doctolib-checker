@@ -1,16 +1,51 @@
 import datetime
-import http.client
 import json
+import logging
+import os
 import pathlib
 import time
 import urllib
 import urllib.request
 
+import apprise
 import yaml
 
-# load config.yaml
-with open(f"{pathlib.Path(__file__).parent.resolve()}/config.yaml", "r") as file:
-    config = yaml.safe_load(file)
+# also shows Apprise's own messages, e.g. why a URL is invalid or a notification failed
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+
+def env_bool(value):
+    if value.lower() not in ("true", "false"):
+        raise ValueError
+    return value.lower() == "true"
+
+
+# load config.yaml, optional when everything is set via environment variables
+config_file = pathlib.Path(__file__).parent.resolve() / "config.yaml"
+config = (yaml.safe_load(config_file.read_text()) or {}) if config_file.is_file() else {}
+
+# every setting can be set or overridden by an environment variable, e.g. limit_date -> DOCTOLIB_LIMIT_DATE
+settings = {
+    "run_in_loop": env_bool,
+    "interval_in_seconds": int,
+    "alive_check": env_bool,
+    "hour_of_alive_check": int,
+    "limit_date": str,
+    "start_date": str,
+    "limit": str,
+    "url": str,
+    "apprise_urls": str,
+}
+for key, convert in settings.items():
+    # empty counts as unset, so compose files can list every variable
+    if value := os.environ.get(f"DOCTOLIB_{key.upper()}"):
+        try:
+            config[key] = convert(value)
+        except ValueError:
+            raise SystemExit(f"DOCTOLIB_{key.upper()}: invalid value {value!r}")
+    # apprise_urls is checked below, it may come from the old pushover_credentials instead
+    if key not in config and key != "apprise_urls":
+        raise SystemExit(f"missing setting: {key} in config.yaml or DOCTOLIB_{key.upper()}")
 
 # yyyy-mm-dd
 limit_date = config["limit_date"]
@@ -23,23 +58,27 @@ limit = config["limit"]
 url = config["url"].format_map({"start_date": start_date, "limit": limit})
 
 
-def send_pushover_notification(message):
-    """Send a pushover notification"""
+# notification targets, see https://github.com/caronc/apprise/wiki
+notifier = apprise.Apprise()
+# a list from config.yaml, or one string (DOCTOLIB_APPRISE_URLS) that Apprise splits at commas and spaces
+urls_valid = notifier.add(config.get("apprise_urls") or [])
+# keep configs from before the Apprise switch working
+if config.get("pushover_credentials"):
+    urls_valid &= notifier.add("pover://{user_key}@{api_token}".format_map(config["pushover_credentials"]))
+if not urls_valid or len(notifier) == 0:
+    raise SystemExit("apprise_urls is empty or contains an invalid URL")
 
-    conn = http.client.HTTPSConnection("api.pushover.net:443")
-    conn.request(
-        "POST",
-        "/1/messages.json",
-        urllib.parse.urlencode(
-            {
-                "token": config["pushover_credentials"]["api_token"],
-                "user": config["pushover_credentials"]["user_key"],
-                "message": message,
-            }
-        ),
-        {"Content-type": "application/x-www-form-urlencoded"},
-    )
-    conn.getresponse()
+
+def send_notification(message):
+    """Send a notification to all configured Apprise URLs, return whether all of them got it"""
+
+    # log on one line, the messages contain line breaks
+    one_line = " ".join(message.split())
+    if notifier.notify(body=message):
+        logging.info(f"Notification sent: {one_line}")
+        return True
+    logging.warning(f"Notification could not be sent to all targets: {one_line}")
+    return False
 
 
 def get_closest_available_time_slot(json_data):
@@ -70,49 +109,73 @@ def format_string_to_date(date):
 
 
 def main():
-    print("Starting...")
+    logging.info(f"Starting, looking for appointments up to {limit_date}")
+
+    last_message = None
+    last_alive_date = None
 
     while True:
+        # what this check has to report, None if nothing
+        message = None
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Magic Browser"})
             con = urllib.request.urlopen(req)
             json_data = json.loads(con.read())
+            # missing when the doctor has no free appointment at all
+            next_slot = json_data.get("next_slot")
 
             # there is a free slot in the next <limit> days
             if json_data["total"] > 0:
                 closest_slot = get_closest_available_time_slot(json_data)
                 if closest_slot != "":
-                    send_pushover_notification(
+                    message = (
                         f"New appointment available on Doctolib within the next {limit} days! \nNumber of available appointments: {json_data['total']} \nEarliest appointment: {format_string_to_date(closest_slot)}"
                     )
+                else:
+                    logging.info(f"{json_data['total']} appointments in the next {limit} days, but none up to {limit_date}")
 
             # if next available slot is before the limit date
-            elif datetime.datetime.strptime(
-                json_data["next_slot"][:10], "%Y-%m-%d"
+            elif next_slot and datetime.datetime.strptime(
+                next_slot[:10], "%Y-%m-%d"
             ) <= datetime.datetime.strptime(limit_date, "%Y-%m-%d"):
-                send_pushover_notification(
-                    f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(json_data['next_slot'])}"
+                message = (
+                    f"New appointment available on Doctolib within your limit time! \nEarliest appointment: {format_string_to_date(next_slot)}"
                 )
+            elif next_slot:
+                logging.info(f"No appointment up to {limit_date}, next available: {format_string_to_date(next_slot)}")
+            else:
+                logging.info(f"No appointment up to {limit_date}, Doctolib reports no free appointment at all")
 
-            # send an alive message at <hour_of_alive_check> o'clock and minute 0 everyday if <alive_check> is True
+            # send an alive message once a day at <hour_of_alive_check> o'clock if <alive_check> is True;
+            # in a loop the first check in that hour sends it, a single run (cron) has no memory and uses minute 0
+            now = datetime.datetime.now()
             if (
                 config["alive_check"]
-                and datetime.datetime.now().hour == config["hour_of_alive_check"]
-                and datetime.datetime.now().minute == 0
+                and now.hour == config["hour_of_alive_check"]
+                and now.date() != last_alive_date
+                and (config["run_in_loop"] or now.minute == 0)
             ):
-                send_pushover_notification(
+                send_notification(
                     f"Doctolib script is still running. \nLooking for appointments up to {limit_date}"
                 )
-
-            if config["run_in_loop"]:
-                time.sleep(config["interval_in_seconds"])
-            else:
-                break
+                last_alive_date = now.date()
 
         except Exception as e:
-            send_pushover_notification(
-                f"An error occured while running the Doctolib script: {e}"
-            )
+            logging.error(f"Check failed: {e!r}")
+            message = f"An error occured while running the Doctolib script: {e}"
+
+        # report a result only once while it stays the same, a failed send is retried at the next check
+        if message and message == last_message:
+            logging.info("Same result as the last check, notification not sent again")
+        elif message and not send_notification(message):
+            message = None
+        last_message = message
+
+        # also after an error, otherwise a failing request is retried without pause
+        if config["run_in_loop"]:
+            time.sleep(config["interval_in_seconds"])
+        else:
+            break
 
 
 if __name__ == "__main__":
