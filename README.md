@@ -42,3 +42,14 @@ apprise_urls:
   - "pover://key@token"
 ```
 You can also keep `pushover_credentials` and add `apprise_urls` for more services. Then you get notified on all of them. Switching to `apprise_urls` is recommended, because the old format may be removed in the future.
+
+# Docker
+A Docker image is built automatically by GitHub Actions on every push to `main` and on version tags (`v*`), for `linux/amd64` and `linux/arm64` (e.g. Raspberry Pi), and published as `ghcr.io/z3nto/doctolib-checker`.
+
+1. Fill in your `config.yaml` as described in [Setup](#setup) and set `run_in_loop: true`. With `false`, the script exits after one check and Docker restarts it immediately, so you would hammer Doctolib with requests.
+2. Adjust `TZ` in `docker-compose.yml` to your time zone, so `hour_of_alive_check` matches your local time.
+3. Start it with `docker compose up -d` and look at the logs with `docker compose logs -f`.
+
+To build the image yourself instead of pulling it, run `docker compose up -d --build`.
+
+The `config.yaml` is mounted into the container and never part of the image, so your credentials stay on your machine. The image contains Apprise and its dependencies; their license texts are included in the image under `/usr/local/lib/python3.14/site-packages/*.dist-info/`.
